@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/mcp-common",
+    "crates/steam-shelf",
+    "crates/xbox-shelf",
+    "crates/gog-shelf",
+    "crates/epic-shelf",
+    "crates/hltb-shelf",
+    "crates/apple-maps-mcp",
+    "crates/mac-messages-mcp",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/romanvrable/mcp-servers"
+
+[workspace.dependencies]
+anyhow = "1.0.104"
+axum = { version = "0.8.9", features = ["macros"] }
+base64 = "0.23.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.9", features = ["derive"] }
+mcp-common = { path = "crates/mcp-common" }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "native-tls"] }
+rmcp = { version = "3.11.0", features = ["server", "macros", "transport-io", "transport-streamable-http-server", "schemars"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+schemars = "1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_urlencoded = "0.7.1"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "io-std", "net", "process", "signal", "sync", "fs", "time"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+url = "2.5.9"
