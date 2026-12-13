@@ -201,12 +201,7 @@ async fn auth(args: AuthCliArgs) -> anyhow::Result<()> {
 fn prompt_for_redirect_url(auth_url: &str, no_browser: bool) -> anyhow::Result<String> {
     eprintln!("Sign in with your GOG account:\n\n  {auth_url}\n");
     if !no_browser {
-        #[cfg(target_os = "macos")]
-        {
-            let _ = std::process::Command::new("/usr/bin/open")
-                .arg(auth_url)
-                .status();
-        }
+        mcp_common::browser::open_url(auth_url);
     }
     eprintln!(
         "After signing in, paste the full https://embed.gog.com/on_login_success?... URL (or code) and press Enter:"

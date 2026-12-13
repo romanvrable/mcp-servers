@@ -233,12 +233,7 @@ async fn wait_for_browser_callback(
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     eprintln!("Sign in with your Microsoft / Xbox account:\n\n  {auth_url}\n");
     if !no_browser {
-        #[cfg(target_os = "macos")]
-        {
-            let _ = std::process::Command::new("/usr/bin/open")
-                .arg(auth_url)
-                .status();
-        }
+        mcp_common::browser::open_url(auth_url);
     }
     eprintln!("Waiting up to 180s for OAuth redirect on http://127.0.0.1:{port}{path} ...");
 

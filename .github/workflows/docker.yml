@@ -28,7 +28,6 @@ jobs:
           - gog-shelf
           - epic-shelf
           - hltb-shelf
-          - apple-maps-mcp
     steps:
       - uses: actions/checkout@v4
 

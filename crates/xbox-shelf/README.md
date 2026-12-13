@@ -16,7 +16,7 @@ Every `xbox_disc_to_digital` result includes an explicit disclaimer: physical di
 
 By default `xbox-shelf` uses OpenXbox's pre-approved Desktop App client ID (`388ea51c-0b25-4029-aae2-17df49d23905`, redirect `http://localhost:8080/auth/callback`) — no Azure Portal registration or client secret is needed unless you set `XBOX_CLIENT_ID` / `XBOX_CLIENT_SECRET` / `XBOX_REDIRECT_URI` yourself.
 
-**Option A — Interactive browser on the host Mac (auto-syncs into the running container):**
+**Option A — Interactive browser on your workstation (auto-syncs into the running container):**
 ```bash
 xbox-shelf auth --sync-container xbox-shelf
 ```
