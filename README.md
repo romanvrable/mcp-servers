@@ -11,7 +11,7 @@ A consolidated, OS-agnostic Rust Cargo workspace containing single-service [Mode
 | [`gog-shelf`](crates/gog-shelf) | `3024` | Streamable HTTP + stdio proxy | Read-only GOG catalog, owned library, and wishlist MCP |
 | [`epic-shelf`](crates/epic-shelf) | `3025` | Streamable HTTP + stdio proxy | Read-only Epic Games Store free promotions and owned library MCP |
 | [`hltb-shelf`](crates/hltb-shelf) | `3026` | Streamable HTTP + stdio proxy | Read-only HowLongToBeat completion-time MCP |
-| [`freshrss-mcp`](crates/freshrss-mcp) | `3027` | Streamable HTTP + stdio proxy | Read-only FreshRSS subscriptions, unread counts, and articles |
+| [`freshrss-mcp`](crates/freshrss-mcp) | `3027` | Streamable HTTP + stdio proxy | FreshRSS browsing with opt-in feed organization and article updates |
 
 Shared infrastructure (atomic disk cache with TTL, stdio-to-HTTP MCP proxy, graceful shutdown, healthcheck, cross-platform browser launch, tracing, and text truncation) lives in [`crates/mcp-common`](crates/mcp-common).
 

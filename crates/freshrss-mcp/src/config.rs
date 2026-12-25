@@ -14,6 +14,8 @@ pub struct ServeConfig {
     pub api_url: Url,
     pub username: String,
     pub api_password: String,
+    pub enable_writes: bool,
+    pub default_category: String,
 }
 
 impl ServeConfig {
@@ -37,12 +39,20 @@ impl ServeConfig {
             &required("FRESHRSS_URL")?,
             env::var("FRESHRSS_ALLOW_HTTP").is_ok_and(|value| value == "1"),
         )?;
+        let enable_writes = match env::var("FRESHRSS_MCP_ENABLE_WRITES").as_deref() {
+            Err(env::VarError::NotPresent) | Ok("0") => false,
+            Ok("1") => true,
+            _ => anyhow::bail!("FRESHRSS_MCP_ENABLE_WRITES must be 0 or 1"),
+        };
         Ok(Self {
             bind,
             allowed_hosts,
             api_url,
             username: required("FRESHRSS_USERNAME")?.trim().to_owned(),
             api_password: required("FRESHRSS_API_PASSWORD")?,
+            enable_writes,
+            default_category: env::var("FRESHRSS_MCP_DEFAULT_CATEGORY")
+                .unwrap_or_else(|_| "Uncategorized".into()),
         })
     }
 }
