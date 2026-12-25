@@ -11,6 +11,7 @@ A consolidated, OS-agnostic Rust Cargo workspace containing single-service [Mode
 | [`gog-shelf`](crates/gog-shelf) | `3024` | Streamable HTTP + stdio proxy | Read-only GOG catalog, owned library, and wishlist MCP |
 | [`epic-shelf`](crates/epic-shelf) | `3025` | Streamable HTTP + stdio proxy | Read-only Epic Games Store free promotions and owned library MCP |
 | [`hltb-shelf`](crates/hltb-shelf) | `3026` | Streamable HTTP + stdio proxy | Read-only HowLongToBeat completion-time MCP |
+| [`freshrss-mcp`](crates/freshrss-mcp) | `3027` | Streamable HTTP + stdio proxy | Read-only FreshRSS subscriptions, unread counts, and articles |
 
 Shared infrastructure (atomic disk cache with TTL, stdio-to-HTTP MCP proxy, graceful shutdown, healthcheck, cross-platform browser launch, tracing, and text truncation) lives in [`crates/mcp-common`](crates/mcp-common).
 
@@ -41,6 +42,7 @@ docker build -f crates/xbox-shelf/Dockerfile -t xbox-shelf:local .
 docker build -f crates/gog-shelf/Dockerfile -t gog-shelf:local .
 docker build -f crates/epic-shelf/Dockerfile -t epic-shelf:local .
 docker build -f crates/hltb-shelf/Dockerfile -t hltb-shelf:local .
+docker build -f crates/freshrss-mcp/Dockerfile -t freshrss-mcp:local .
 ```
 
 Prebuilt `linux/amd64` images can be published to GitHub Container Registry (`ghcr.io/romanvrable/<crate>`) via the [Docker workflow](.github/workflows/docker.yml).
@@ -56,7 +58,8 @@ Prebuilt `linux/amd64` images can be published to GitHub Container Registry (`gh
     "xbox-shelf":  { "type": "http", "url": "http://127.0.0.1:3023/mcp" },
     "gog-shelf":   { "type": "http", "url": "http://127.0.0.1:3024/mcp" },
     "epic-shelf":  { "type": "http", "url": "http://127.0.0.1:3025/mcp" },
-    "hltb-shelf":  { "type": "http", "url": "http://127.0.0.1:3026/mcp" }
+    "hltb-shelf":  { "type": "http", "url": "http://127.0.0.1:3026/mcp" },
+    "freshrss-mcp": { "type": "http", "url": "http://127.0.0.1:3027/mcp" }
   }
 }
 ```
