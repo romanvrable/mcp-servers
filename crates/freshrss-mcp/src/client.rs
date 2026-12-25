@@ -1,4 +1,7 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
+
+pub mod taxonomy;
+pub mod write;
 
 use mcp_common::text::truncate;
 use reqwest::{
@@ -10,6 +13,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::sync::Mutex;
 use url::Url;
+
+use self::taxonomy::TaxonKind;
 
 const READER: &[&str] = &["reader", "api", "0"];
 const READ_STATE: &str = "user/-/state/com.google/read";
@@ -23,6 +28,7 @@ pub struct FreshRssClient {
     api_url: Url,
     username: String,
     api_password: String,
+    default_category: String,
     authorization: Mutex<Option<HeaderValue>>,
 }
 
@@ -31,15 +37,18 @@ pub struct Subscriptions {
     pub subscriptions: Vec<Subscription>,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Subscription {
     pub id: String,
     pub title: String,
     #[serde(default)]
     pub categories: Vec<Category>,
+    #[serde(default, rename = "url", skip_serializing)]
+    #[schemars(skip)]
+    source_url: Option<String>,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Category {
     pub id: String,
     pub label: String,
@@ -70,15 +79,19 @@ pub enum ArticleFilter {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ArticleQuery {
-    /// Omit for all subscriptions, or pass an exact feed ID such as feed/42.
+    /// Exact feed ID such as feed/42. Do not combine with category or label.
     pub feed_id: Option<String>,
+    /// Exact feed category name from freshrss_list_taxonomy.
+    pub category: Option<String>,
+    /// Exact article label name from freshrss_list_taxonomy.
+    pub label: Option<String>,
     /// Article state to include. Defaults to all.
     #[serde(default)]
     pub filter: ArticleFilter,
     /// Number of articles per page. Defaults to 20.
     #[schemars(range(min = 1, max = 100))]
     pub limit: Option<u16>,
-    /// Pass the previous page's continuation with the same filter and feed ID.
+    /// Pass the previous page's continuation with the same filter and scope.
     pub continuation: Option<String>,
 }
 
@@ -122,6 +135,18 @@ pub struct ArticleDetail {
 struct Stream {
     items: Vec<Entry>,
     continuation: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemRefs {
+    item_refs: Vec<ItemRef>,
+    continuation: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ItemRef {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -213,7 +238,12 @@ impl Entry {
 }
 
 impl FreshRssClient {
-    pub fn new(api_url: Url, username: String, api_password: String) -> anyhow::Result<Self> {
+    pub fn new(
+        api_url: Url,
+        username: String,
+        api_password: String,
+        default_category: String,
+    ) -> anyhow::Result<Self> {
         let http = Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(25))
@@ -225,6 +255,7 @@ impl FreshRssClient {
             api_url,
             username,
             api_password,
+            default_category,
             authorization: Mutex::new(None),
         })
     }
@@ -242,27 +273,39 @@ impl FreshRssClient {
         if !(1..=100).contains(&limit) {
             return Err("limit must be between 1 and 100".into());
         }
-        let mut url = self.reader_endpoint(&["stream", "contents"]);
-        if let Some(feed) = query.feed_id.as_deref() {
-            let feed_id = feed
-                .strip_prefix("feed/")
-                .filter(|id| is_decimal_id(id))
-                .ok_or("feed_id must be an ID from freshrss_list_subscriptions, such as feed/42")?;
-            url.path_segments_mut()
-                .expect("HTTP URL")
-                .extend(["feed", feed_id]);
-        } else {
-            url.path_segments_mut().expect("HTTP URL").extend([
-                "user",
-                "-",
-                "state",
-                "com.google",
-                "reading-list",
-            ]);
+        if let Some(token) = query.continuation.as_deref()
+            && parse_decimal_id(token).is_none()
+        {
+            return Err("continuation must be a token from a previous page".into());
         }
+        let taxon = match (&query.feed_id, &query.category, &query.label) {
+            (None, Some(name), None) => Some((TaxonKind::Category, name)),
+            (None, None, Some(name)) => Some((TaxonKind::Label, name)),
+            (_, None, None) => None,
+            _ => return Err("choose only one of feed_id, category, or label".into()),
+        };
+        let mut url = self.reader_endpoint(if taxon.is_some() {
+            &["stream", "items", "ids"]
+        } else {
+            &["stream", "contents"]
+        });
+        let stream_id = if let Some((kind, name)) = taxon {
+            Some(self.taxonomy().await?.stream_id(kind, name)?.to_owned())
+        } else {
+            let mut segments = url.path_segments_mut().expect("HTTP URL");
+            if let Some(feed) = query.feed_id.as_deref() {
+                segments.extend(["feed", feed_id_segment(feed)?]);
+            } else {
+                segments.extend(["user", "-", "state", "com.google", "reading-list"]);
+            }
+            None
+        };
         {
             let mut params = url.query_pairs_mut();
             params.append_pair("n", &limit.to_string());
+            if let Some(stream_id) = stream_id.as_deref() {
+                params.append_pair("s", stream_id);
+            }
             match query.filter {
                 ArticleFilter::All => {}
                 ArticleFilter::Unread => {
@@ -273,11 +316,28 @@ impl FreshRssClient {
                 }
             }
             if let Some(continuation) = query.continuation.as_deref() {
-                if !is_decimal_id(continuation) || continuation == "0" {
-                    return Err("continuation must be a token from a previous page".into());
-                }
                 params.append_pair("c", continuation);
             }
+        }
+        if stream_id.is_some() {
+            let page: ItemRefs = self.get_json(|| self.http.get(url.clone())).await?;
+            let ids: Vec<_> = page
+                .item_refs
+                .into_iter()
+                .take(usize::from(limit))
+                .map(|item| {
+                    parse_decimal_id(&item.id).ok_or("FreshRSS returned an invalid article ID")
+                })
+                .collect::<Result<_, _>>()?;
+            let mut entries = self.entries_by_ids(&ids).await?;
+            return Ok(ArticlePage {
+                articles: ids
+                    .into_iter()
+                    .filter_map(|id| entries.remove(&id))
+                    .map(Entry::into_article)
+                    .collect(),
+                continuation: page.continuation.filter(|token| !token.is_empty()),
+            });
         }
         let stream: Stream = self.get_json(|| self.http.get(url.clone())).await?;
         Ok(ArticlePage {
@@ -287,10 +347,7 @@ impl FreshRssClient {
     }
 
     pub async fn article(&self, id: &str) -> Result<ArticleDetail, String> {
-        if !(id.strip_prefix(ITEM_PREFIX).is_some_and(|hex| {
-            (1..=16).contains(&hex.len()) && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
-        }) || is_decimal_id(id))
-        {
+        if parse_article_id(id).is_none() {
             return Err("article_id must be an ID from freshrss_list_articles".into());
         }
         let url = self.reader_endpoint(&["stream", "items", "contents"]);
@@ -303,6 +360,26 @@ impl FreshRssClient {
             .next()
             .map(Entry::into_detail)
             .ok_or_else(|| "FreshRSS did not find that article".into())
+    }
+
+    async fn entries_by_ids(&self, ids: &[i64]) -> Result<HashMap<i64, Entry>, String> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let fields: Vec<_> = ids.iter().map(|id| ("i", id.to_string())).collect();
+        let url = self.reader_endpoint(&["stream", "items", "contents"]);
+        let stream: Stream = self
+            .get_json(|| self.http.post(url.clone()).form(&fields))
+            .await?;
+        stream
+            .items
+            .into_iter()
+            .map(|item| {
+                let id =
+                    parse_article_id(&item.id).ok_or("FreshRSS returned an invalid article ID")?;
+                Ok((id, item))
+            })
+            .collect()
     }
 
     fn endpoint<'a>(&self, segments: impl IntoIterator<Item = &'a str>) -> Url {
@@ -352,6 +429,17 @@ impl FreshRssClient {
         &self,
         request: impl Fn() -> RequestBuilder,
     ) -> Result<T, String> {
+        let response = self.get_authenticated(request).await?;
+        let bytes = read_limited(response, MAX_RESPONSE_BYTES).await?;
+        serde_json::from_slice(&bytes)
+            .map_err(|_| "FreshRSS returned an unexpected API response; check FRESHRSS_URL".into())
+    }
+
+    // Used only by semantically read-only requests. Writes are not replayed.
+    async fn get_authenticated(
+        &self,
+        request: impl Fn() -> RequestBuilder,
+    ) -> Result<Response, String> {
         let header = self.authorization().await?;
         let mut response = send(request().header(AUTHORIZATION, header.clone())).await?;
         if response.status() == StatusCode::UNAUTHORIZED {
@@ -364,14 +452,37 @@ impl FreshRssClient {
             }
             response = send(request().header(AUTHORIZATION, self.authorization().await?)).await?;
         }
-        let bytes = read_limited(check_status(response)?, MAX_RESPONSE_BYTES).await?;
-        serde_json::from_slice(&bytes)
-            .map_err(|_| "FreshRSS returned an unexpected API response; check FRESHRSS_URL".into())
+        check_status(response)
     }
 }
 
-fn is_decimal_id(value: &str) -> bool {
-    (1..=20).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+fn parse_decimal_id(value: &str) -> Option<i64> {
+    if value.is_empty() || value.len() > 19 || value.starts_with('0') {
+        return None;
+    }
+    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse::<i64>().ok()
+}
+
+fn parse_article_id(value: &str) -> Option<i64> {
+    if let Some(hex) = value.strip_prefix(ITEM_PREFIX) {
+        if hex.len() > 16 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        i64::from_str_radix(hex, 16).ok().filter(|id| *id > 0)
+    } else {
+        parse_decimal_id(value)
+    }
+}
+
+fn feed_id_segment(feed: &str) -> Result<&str, String> {
+    feed.strip_prefix("feed/")
+        .filter(|id| parse_decimal_id(id).is_some())
+        .ok_or_else(|| {
+            "feed_id must be an ID from freshrss_list_subscriptions, such as feed/42".into()
+        })
 }
 
 async fn send(request: RequestBuilder) -> Result<Response, String> {

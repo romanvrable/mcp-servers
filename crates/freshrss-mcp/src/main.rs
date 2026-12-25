@@ -23,7 +23,10 @@ use crate::{
 };
 
 #[derive(Parser)]
-#[command(version, about = "Read-only FreshRSS MCP server")]
+#[command(
+    version,
+    about = "FreshRSS MCP with opt-in organization and article writes"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -54,9 +57,18 @@ async fn main() -> anyhow::Result<()> {
 
 async fn serve() -> anyhow::Result<()> {
     let config = ServeConfig::from_env()?;
-    let client = FreshRssClient::new(config.api_url, config.username, config.api_password)?;
+    let client = FreshRssClient::new(
+        config.api_url,
+        config.username,
+        config.api_password,
+        config.default_category,
+    )?;
     let cancel = CancellationToken::new();
-    let app = router(FreshRssMcp::new(client), config.allowed_hosts, &cancel);
+    let app = router(
+        FreshRssMcp::new(client, config.enable_writes),
+        config.allowed_hosts,
+        &cancel,
+    );
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(bind = %config.bind, "freshrss-mcp listening");
     axum::serve(listener, app)
